@@ -15,5 +15,6 @@ class Settings:
     environment: str = os.getenv("ENVIRONMENT", "Development")
     github_token: str = os.getenv("GITHUB_TOKEN", "")
     github_repository: str = os.getenv("GITHUB_REPOSITORY", "")
+    openai_api_key: str = os.getenv("OPENAI_API_KEY","")
 
 settings = Settings()

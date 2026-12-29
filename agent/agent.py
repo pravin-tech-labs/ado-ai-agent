@@ -1,21 +1,42 @@
-import re
-
+from agent.branch_name_generator import BranchNameGenerator
+from tools.ollama_llm_tool import OllamaLLMTool
 from models.agent_state import AgentState
 from tools.git_tool import GitTool
 from agent.actions import AgentAction
 from tools.github_pr_tool import GitHubPRTool
 from models.pr_request import PullRequestRequest
-
+from agent.commit_message_generator import CommitMessageGenerator
 
 class Agent:
     """
     Core AI Agent responsible for orchestrating repository operations.
     """
 
-    def __init__(self, repo_path: str = "."):
+    
+    def __init__(
+        self,
+        repo_path: str = ".",
+        branch_name_generator: BranchNameGenerator | None = None,
+        commit_message_generator: CommitMessageGenerator | None = None,
+    ):
         self.git_tool = GitTool(repo_path)
         self.pr_tool = GitHubPRTool()
         self.state = AgentState()
+
+        llm_tool = OllamaLLMTool()
+
+        self.branch_name_generator = (
+            branch_name_generator
+            if branch_name_generator is not None
+            else BranchNameGenerator(llm_tool)
+        )
+
+        self.commit_message_generator = (
+            commit_message_generator
+            if commit_message_generator is not None
+            else CommitMessageGenerator(llm_tool)
+        )
+
 
     def inspect_repository(self) -> AgentState:
         """
@@ -55,26 +76,11 @@ class Agent:
 
     def generate_branch_name(self, task_description: str) -> str:
         """
-        Generate a feature branch name from a task description.
+        Generate a feature branch name using the LLM.
         """
-        if not isinstance(task_description, str):
-            raise ValueError("Task description must be a string.")
-
-        task_description = task_description.strip().lower()
-
-        if not task_description:
-            raise ValueError("Task description cannot be empty.")
-
-        branch_suffix = re.sub(
-            r"[^a-z0-9]+",
-            "-",
+        branch_suffix = self.branch_name_generator.generate(
             task_description
-        ).strip("-")
-
-        if not branch_suffix:
-            raise ValueError(
-                "Task description must contain letters or numbers."
-            )
+        )
 
         branch_name = f"feature/{branch_suffix}"
 
@@ -109,19 +115,32 @@ class Agent:
 
         return staged_files
 
-    def commit_changes(self, commit_message: str) -> str:
-        """Commit the staged changes."""
-        if not commit_message or not commit_message.strip():
-            raise ValueError("Commit message cannot be empty.")
+    
+    def generate_commit_message(self) -> str:
+        """Generate a commit message from staged Git changes."""
+        staged_changes = self.git_tool.get_staged_changes()
+        commit_message = self.commit_message_generator.generate(
+            staged_changes
+        )
+        return commit_message
+
+    
+    def commit_changes(self, commit_message: str | None = None) -> str:
+        """Commit staged changes using a provided or AI-generated message."""
 
         if not self.git_tool.get_staged_files():
             raise RuntimeError("No staged files available to commit.")
-
-        self.git_tool.commit_changes(commit_message.strip())
-
-        self.state.commit_message = commit_message.strip()
+        
+        if commit_message is not None:
+            if not commit_message.strip():
+                raise ValueError("Commit message cannot be empty.")
+            final_commit_message = commit_message.strip()
+        else:
+            final_commit_message = self.generate_commit_message()
+            
+        self.git_tool.commit_changes(final_commit_message)
+        self.state.commit_message = final_commit_message
         self.state.committed = True
-
         return self.state.commit_message
 
     def push_changes(self) -> str:

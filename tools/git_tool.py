@@ -111,6 +111,27 @@ class GitTool:
         except Exception as error:
             logger.error(f"Failed to get staged files: {error}")
             raise
+    
+    def get_staged_changes(self) -> str:
+        try:
+            staged_files = self.get_staged_files()
+            if not staged_files:
+                raise RuntimeError("No staged changes available.")
+            staged_diff = self.repo.git.execute(
+                ["git", "diff", "--cached", "--no-ext-diff", "--unified=3"],
+                with_extended_output=False,
+            )
+            if not staged_diff.strip():
+                raise RuntimeError("Staged diff is empty.")
+            logger.info(
+                f"Retrieved staged changes for {len(staged_files)} files."
+            )
+            return staged_diff
+
+        except Exception as error:
+            logger.error(f"Failed to retrieve staged changes: {error}")
+            raise
+
 
     def get_untracked_files(self) -> list[str]:
         try:

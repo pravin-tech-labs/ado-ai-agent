@@ -1,7 +1,42 @@
+
 import pytest
 
 from agent.agent import Agent
 from agent.actions import AgentAction
+from agent.branch_name_generator import BranchNameGenerator
+from agent.commit_message_generator import CommitMessageGenerator
+from tools.llm_tool import LLMTool
+
+
+class FakeLLMTool(LLMTool):
+
+    def __init__(self, response: str):
+        self.response = response
+
+    def generate_response(self, prompt: str) -> str:
+        return self.response
+
+
+
+def create_test_agent(
+    repo_path,
+    llm_response,
+    commit_message_response="Add test changes",
+):
+    branch_name_generator = BranchNameGenerator(
+        FakeLLMTool(llm_response)
+    )
+
+    commit_message_generator = CommitMessageGenerator(
+        FakeLLMTool(commit_message_response)
+    )
+
+    return Agent(
+        repo_path,
+        branch_name_generator=branch_name_generator,
+        commit_message_generator=commit_message_generator,
+    )
+
 
 def test_agent_inspect_repository(temp_repo):
     agent = Agent(temp_repo)
@@ -10,6 +45,7 @@ def test_agent_inspect_repository(temp_repo):
 
     assert state.current_branch == "master"
     assert state.changed_files == []
+
 
 def test_agent_inspect_repository_with_changes(temp_repo):
     agent = Agent(temp_repo)
@@ -24,6 +60,7 @@ def test_agent_inspect_repository_with_changes(temp_repo):
     assert state.committed is False
     assert state.pushed is False
     assert state.pr_created is False
+
 
 def test_agent_decides_no_action_for_clean_repository(temp_repo):
     agent = Agent(temp_repo)
@@ -46,6 +83,7 @@ def test_agent_decides_create_branch_for_repository_changes(temp_repo):
     action = agent.determine_next_action()
 
     assert action == AgentAction.CREATE_BRANCH
+
 
 def test_agent_decides_create_branch_on_base_branch(temp_repo):
     agent = Agent(temp_repo)
@@ -78,8 +116,12 @@ def test_agent_decides_stage_changes_on_feature_branch(temp_repo):
 
     assert action == AgentAction.STAGE_CHANGES
 
+
 def test_generate_branch_name(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "fix-login-validation",
+    )
 
     branch_name = agent.generate_branch_name(
         "Fix Login Validation"
@@ -89,7 +131,10 @@ def test_generate_branch_name(temp_repo):
 
 
 def test_generate_branch_name_with_special_characters(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "fix-login-validation-timeout",
+    )
 
     branch_name = agent.generate_branch_name(
         "Fix login: validation & timeout!"
@@ -99,16 +144,24 @@ def test_generate_branch_name_with_special_characters(temp_repo):
 
 
 def test_generate_branch_name_with_empty_description(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "fix-login-validation",
+    )
 
     with pytest.raises(
         ValueError,
-        match="Task description cannot be empty"
+        match="Task description cannot be empty",
     ):
         agent.generate_branch_name("   ")
 
+
 def test_create_feature_branch_updates_agent_state(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "add-login-tests",
+    )
+
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
 
@@ -123,8 +176,13 @@ def test_create_feature_branch_updates_agent_state(temp_repo):
     assert agent.state.current_branch == branch_name
     assert agent.git_tool.get_current_branch() == branch_name
 
+
 def test_create_feature_branch_preserves_changes(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "preserve-local-changes",
+    )
+
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
 
@@ -133,14 +191,22 @@ def test_create_feature_branch_preserves_changes(temp_repo):
 
     assert "test.txt" in agent.git_tool.get_all_changed_files()
 
+
 def test_create_feature_branch_requires_changes(temp_repo):
     agent = Agent(temp_repo)
+
     agent.inspect_repository()
+
     with pytest.raises(RuntimeError):
         agent.create_feature_branch("Add login tests")
 
+
 def test_create_feature_branch_rejects_empty_description(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "add-login-tests",
+    )
+
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
 
@@ -151,15 +217,19 @@ def test_create_feature_branch_rejects_empty_description(temp_repo):
 
     assert agent.state.target_branch == ""
 
+
 def test_stage_changes_stages_detected_files(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "stage-changes",
+    )
 
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
 
     agent.inspect_repository()
     agent.create_feature_branch("Stage changes")
-    
+
     staged_files = agent.stage_changes()
 
     assert "test.txt" in staged_files
@@ -169,15 +239,21 @@ def test_stage_changes_stages_detected_files(temp_repo):
     assert "test.txt" in status.staged_files
     assert "test.txt" not in status.modified_files
 
+
 def test_stage_changes_requires_changed_files(temp_repo):
     agent = Agent(temp_repo)
+
     agent.inspect_repository()
 
     with pytest.raises(RuntimeError):
         agent.stage_changes()
 
+
 def test_commit_changes_updates_agent_state(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "commit-changes",
+    )
 
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
@@ -197,8 +273,52 @@ def test_commit_changes_updates_agent_state(temp_repo):
     assert not agent.git_tool.get_staged_files()
 
 
+def test_generate_commit_message_from_staged_changes(temp_repo):
+    agent = create_test_agent(
+        temp_repo,
+        "create-feature-branch",
+        "Add login validation tests",
+    )
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("modified content")
+
+    agent.inspect_repository()
+    agent.create_feature_branch("Add feature")
+    agent.stage_changes()
+
+    commit_message = agent.generate_commit_message()
+
+    assert commit_message == "Add login validation tests"
+
+
+def test_commit_changes_generates_message_automatically(temp_repo):
+    agent = create_test_agent(
+        temp_repo,
+        "create-feature-branch",
+        "Add login validation tests",
+    )
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("modified content")
+
+    agent.inspect_repository()
+    agent.create_feature_branch("Add feature")
+    agent.stage_changes()
+
+    commit_message = agent.commit_changes()
+
+    assert commit_message == "Add login validation tests"
+    assert agent.state.commit_message == "Add login validation tests"
+    assert agent.state.committed is True
+    assert not agent.git_tool.get_staged_files()
+
+
 def test_commit_changes_requires_staged_files(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "commit-without-staging",
+    )
 
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
@@ -213,7 +333,10 @@ def test_commit_changes_requires_staged_files(temp_repo):
 
 
 def test_commit_changes_rejects_empty_message(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "empty-commit-message",
+    )
 
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
@@ -227,8 +350,12 @@ def test_commit_changes_rejects_empty_message(temp_repo):
 
     assert agent.state.committed is False
 
+
 def test_push_changes_requires_commit(temp_repo):
-    agent = Agent(temp_repo)
+    agent = create_test_agent(
+        temp_repo,
+        "push-changes",
+    )
 
     test_file = temp_repo / "test.txt"
     test_file.write_text("modified content")
@@ -251,6 +378,7 @@ def test_push_changes_requires_target_branch(temp_repo):
         agent.push_changes()
 
     assert agent.state.pushed is False
+
 
 def test_prepare_pull_request_returns_pr_details(temp_repo):
     agent = Agent(temp_repo)
@@ -290,7 +418,8 @@ def test_prepare_pull_request_requires_target_branch(temp_repo):
     with pytest.raises(RuntimeError):
         agent.prepare_pull_request()
 
-def test_determine_next_action_full_workflow(monkeypatch):
+
+def test_determine_next_action_full_workflow():
     agent = Agent()
 
     agent.state.changed_files = ["app.py"]
@@ -310,6 +439,7 @@ def test_determine_next_action_full_workflow(monkeypatch):
 
     agent.state.pr_created = True
     assert agent.determine_next_action() == AgentAction.NO_ACTION
+
 
 def test_create_pull_request(monkeypatch):
     agent = Agent()

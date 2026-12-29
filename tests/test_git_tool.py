@@ -2,6 +2,8 @@ import pytest
 from git import Repo
 
 from tools.git_tool import GitTool
+from types import SimpleNamespace
+from git import Repo, Git
 
 @pytest.fixture
 def temp_remote(tmp_path):
@@ -391,3 +393,59 @@ def test_pull_changes(temp_repo, temp_remote):
 
     assert result == current_branch
     assert (temp_repo / "test.txt").read_text() == "remote change"
+
+
+def test_get_staged_changes(temp_repo):
+    git_tool = GitTool(temp_repo)
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("staged content")
+
+    git_tool.add_file(["test.txt"])
+
+    staged_changes = git_tool.get_staged_changes()
+
+    assert isinstance(staged_changes, str)
+    assert "staged content" in staged_changes
+    assert "test.txt" in staged_changes
+
+
+def test_get_staged_changes_excludes_unstaged_changes(temp_repo):
+    git_tool = GitTool(temp_repo)
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("staged content")
+    git_tool.add_file(["test.txt"])
+
+    test_file.write_text("unstaged content")
+
+    staged_changes = git_tool.get_staged_changes()
+
+    assert "staged content" in staged_changes
+    assert "unstaged content" not in staged_changes
+
+
+def test_get_staged_changes_without_staged_files(temp_repo):
+    git_tool = GitTool(temp_repo)
+
+    with pytest.raises(RuntimeError, match="No staged changes available"):
+        git_tool.get_staged_changes()
+
+
+def test_get_staged_changes_with_empty_diff(temp_repo, monkeypatch):
+    git_tool = GitTool(temp_repo)
+
+    monkeypatch.setattr(
+        git_tool,
+        "get_staged_files",
+        lambda: ["test.txt"],
+    )
+
+    monkeypatch.setattr(
+        Git,
+        "execute",
+        lambda *args, **kwargs: "",
+    )
+
+    with pytest.raises(RuntimeError, match="Staged diff is empty"):
+        git_tool.get_staged_changes()
