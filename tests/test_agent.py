@@ -16,6 +16,27 @@ class FakeLLMTool(LLMTool):
     def generate_response(self, prompt: str) -> str:
         return self.response
 
+class FakeGitChangeSummarizer:
+
+    def __init__(self, summary: str):
+        self.summary = summary
+        self.received_changes = None
+
+    def summarize(self, staged_changes: str) -> str:
+        self.received_changes = staged_changes
+        return self.summary
+
+
+class FakeCommitMessageGenerator:
+
+    def __init__(self, response: str):
+        self.response = response
+        self.received_changes = None
+
+    def generate(self, changes: str) -> str:
+        self.received_changes = changes
+        return self.response
+
 
 
 def create_test_agent(
@@ -472,3 +493,31 @@ def test_create_pull_request(monkeypatch):
         "https://github.com/owner/repository/pull/1"
     )
     assert agent.state.pr_created is True
+
+
+def test_generate_commit_message_uses_summarized_changes(temp_repo):
+    expected_summary = "Added login validation and error handling"
+    expected_commit_message = "Add login validation"
+
+    summarizer = FakeGitChangeSummarizer(expected_summary)
+    generator = FakeCommitMessageGenerator(expected_commit_message)
+
+    agent = Agent(
+        temp_repo,
+        commit_message_generator=generator,
+        git_change_summarizer=summarizer,
+    )
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("modified content")
+
+    agent.inspect_repository()
+    agent.stage_changes()
+
+    commit_message = agent.generate_commit_message()
+
+    assert summarizer.received_changes
+    assert "modified content" in summarizer.received_changes
+
+    assert generator.received_changes == expected_summary
+    assert commit_message == expected_commit_message

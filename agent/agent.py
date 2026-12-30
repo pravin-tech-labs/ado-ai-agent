@@ -6,6 +6,7 @@ from agent.actions import AgentAction
 from tools.github_pr_tool import GitHubPRTool
 from models.pr_request import PullRequestRequest
 from agent.commit_message_generator import CommitMessageGenerator
+from agent.git_change_summarizer import GitChangeSummarizer
 
 class Agent:
     """
@@ -18,6 +19,7 @@ class Agent:
         repo_path: str = ".",
         branch_name_generator: BranchNameGenerator | None = None,
         commit_message_generator: CommitMessageGenerator | None = None,
+        git_change_summarizer: GitChangeSummarizer | None = None,
     ):
         self.git_tool = GitTool(repo_path)
         self.pr_tool = GitHubPRTool()
@@ -37,6 +39,11 @@ class Agent:
             else CommitMessageGenerator(llm_tool)
         )
 
+        self.git_change_summarizer = (
+            git_change_summarizer
+            if git_change_summarizer is not None
+            else GitChangeSummarizer()
+        )
 
     def inspect_repository(self) -> AgentState:
         """
@@ -118,12 +125,15 @@ class Agent:
     
     def generate_commit_message(self) -> str:
         """Generate a commit message from staged Git changes."""
+
         staged_changes = self.git_tool.get_staged_changes()
-        commit_message = self.commit_message_generator.generate(
+        change_summary = self.git_change_summarizer.summarize(
             staged_changes
         )
+        commit_message = self.commit_message_generator.generate(
+            change_summary
+        )
         return commit_message
-
     
     def commit_changes(self, commit_message: str | None = None) -> str:
         """Commit staged changes using a provided or AI-generated message."""
