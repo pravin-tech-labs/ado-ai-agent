@@ -143,6 +143,37 @@ class GitTool:
             logger.error(f"Failed to get untracked files: {error}")
             raise
 
+    def get_branch_changes(self, base_branch: str) -> str:
+        """
+        Retrieves committed changes between the base branch
+        and the current branch.
+        """
+
+        if not isinstance(base_branch, str) or not base_branch.strip():
+            raise ValueError("Base branch cannot be empty.")
+
+        try:
+            diff = self.repo.git.diff(
+                f"{base_branch}...HEAD",
+                "--no-ext-diff",
+                "--unified=3",
+            )
+
+            if not diff.strip():
+                raise RuntimeError(
+                    "No committed changes found between branches."
+                )
+
+            logger.info(
+                f"Retrieved committed changes against {base_branch}."
+            )
+
+            return diff
+
+        except Exception as error:
+            logger.error(f"Failed to retrieve branch changes: {error}")
+            raise
+
     # ==========================================================
     # Commit
     # ==========================================================
