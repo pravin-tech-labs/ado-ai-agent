@@ -449,3 +449,38 @@ def test_get_staged_changes_with_empty_diff(temp_repo, monkeypatch):
 
     with pytest.raises(RuntimeError, match="Staged diff is empty"):
         git_tool.get_staged_changes()
+
+def test_get_branch_changes(temp_repo):
+    from tools.git_tool import GitTool
+
+    git_tool = GitTool(str(temp_repo))
+
+    # Create a base commit
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("base content")
+
+    git_tool.repo.index.add(["test.txt"])
+    git_tool.repo.index.commit("Initial commit")
+
+    # Create feature branch
+    git_tool.repo.git.checkout("-b", "feature/test")
+
+    # Add feature changes
+    test_file.write_text("feature content")
+
+    git_tool.repo.index.add(["test.txt"])
+    git_tool.repo.index.commit("Add feature changes")
+
+    diff = git_tool.get_branch_changes("master")
+
+    assert "base content" in diff
+    assert "feature content" in diff
+
+
+def test_get_branch_changes_rejects_empty_base_branch(temp_repo):
+    from tools.git_tool import GitTool
+
+    git_tool = GitTool(str(temp_repo))
+
+    with pytest.raises(ValueError, match="Base branch cannot be empty"):
+        git_tool.get_branch_changes("")

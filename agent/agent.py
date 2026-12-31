@@ -4,9 +4,11 @@ from models.agent_state import AgentState
 from tools.git_tool import GitTool
 from agent.actions import AgentAction
 from tools.github_pr_tool import GitHubPRTool
+from models.pr_content import PullRequestContent
 from models.pr_request import PullRequestRequest
 from agent.commit_message_generator import CommitMessageGenerator
 from agent.git_change_summarizer import GitChangeSummarizer
+from agent.pr_description_generator import PRDescriptionGenerator
 
 class Agent:
     """
@@ -20,6 +22,7 @@ class Agent:
         branch_name_generator: BranchNameGenerator | None = None,
         commit_message_generator: CommitMessageGenerator | None = None,
         git_change_summarizer: GitChangeSummarizer | None = None,
+        pr_description_generator: PRDescriptionGenerator | None = None,
     ):
         self.git_tool = GitTool(repo_path)
         self.pr_tool = GitHubPRTool()
@@ -43,6 +46,12 @@ class Agent:
             git_change_summarizer
             if git_change_summarizer is not None
             else GitChangeSummarizer()
+        )
+
+        self.pr_description_generator = (
+            pr_description_generator
+            if pr_description_generator is not None
+            else PRDescriptionGenerator(llm_tool)
         )
 
     def inspect_repository(self) -> AgentState:
@@ -200,24 +209,32 @@ class Agent:
         }
 
     def create_pull_request(self, description: str = "") -> str:
-        """Create a pull request using the prepared workflow state."""
+        """
+        Creates a GitHub pull request using AI-generated content
+        when a manual description is not provided.
+        """
+
         if not self.state.pushed:
-            raise RuntimeError(
-                "Changes must be pushed before creating a pull request."
-            )
+            raise RuntimeError("Changes must be pushed before creating a PR.")
 
         if self.state.pr_created:
-            raise RuntimeError(
-                "Pull request has already been created."
-            )
+            raise RuntimeError("Pull request has already been created.")
 
-        pr_data = self.prepare_pull_request()
+        pr_details = self.prepare_pull_request()
+
+        if description.strip():
+            pr_content = PullRequestContent(
+                title=pr_details["title"],
+                description=description,
+            )
+        else:
+            pr_content = self.generate_pr_content()
 
         request = PullRequestRequest(
-            source_branch=pr_data["source_branch"],
-            target_branch=pr_data["target_branch"],
-            title=pr_data["title"],
-            description=description.strip(),
+            source_branch=pr_details["source_branch"],
+            target_branch=pr_details["target_branch"],
+            title=pr_content.title,
+            description=pr_content.description,
         )
 
         pr_url = self.pr_tool.create_pull_request(request)
@@ -226,3 +243,24 @@ class Agent:
         self.state.pr_created = True
 
         return pr_url
+
+    def generate_pr_content(self) -> PullRequestContent:
+        """
+        Generates pull request title and description
+        using committed changes between branches.
+        """
+
+        if not self.state.target_branch:
+            raise RuntimeError("Target branch is not configured.")
+
+        branch_changes = self.git_tool.get_branch_changes(
+            self.state.target_branch
+        )
+
+        change_summary = self.git_change_summarizer.summarize(
+            branch_changes
+        )
+
+        return self.pr_description_generator.generate(
+            change_summary
+        )

@@ -37,7 +37,24 @@ class FakeCommitMessageGenerator:
         self.received_changes = changes
         return self.response
 
+class FakePRDescriptionGenerator:
 
+    def __init__(self, result):
+        self.result = result
+        self.received_summary = None
+
+    def generate(self, change_summary: str):
+        self.received_summary = change_summary
+        return self.result
+
+class FakeGitHubPRTool:
+
+    def __init__(self):
+        self.received_request = None
+
+    def create_pull_request(self, request):
+        self.received_request = request
+        return "https://github.com/test/repo/pull/123"
 
 def create_test_agent(
     repo_path,
@@ -521,3 +538,101 @@ def test_generate_commit_message_uses_summarized_changes(temp_repo):
 
     assert generator.received_changes == expected_summary
     assert commit_message == expected_commit_message
+
+def test_generate_pr_content():
+    from models.pr_content import PullRequestContent
+
+    fake_summarizer = FakeGitChangeSummarizer(
+        summary="Added GitHub PR automation."
+    )
+
+    fake_generator = FakePRDescriptionGenerator(
+        PullRequestContent(
+            title="Add GitHub PR automation",
+            description="Automate GitHub pull request creation."
+        )
+    )
+
+    agent = Agent(
+        git_change_summarizer=fake_summarizer,
+        pr_description_generator=fake_generator,
+    )
+
+    agent.git_tool.get_staged_changes = lambda: "staged diff"
+
+    result = agent.generate_pr_content()
+
+    assert result.title == "Add GitHub PR automation"
+    assert result.description == "Automate GitHub pull request creation."
+    assert fake_summarizer.received_changes == "staged diff"
+    assert fake_generator.received_summary == "Added GitHub PR automation."
+
+def test_generate_pr_content():
+    from models.pr_content import PullRequestContent
+
+    fake_summarizer = FakeGitChangeSummarizer(
+        summary="Added GitHub PR automation."
+    )
+
+    fake_generator = FakePRDescriptionGenerator(
+        PullRequestContent(
+            title="Add GitHub PR automation",
+            description="Automate GitHub pull request creation."
+        )
+    )
+
+    agent = Agent(
+        git_change_summarizer=fake_summarizer,
+        pr_description_generator=fake_generator,
+    )
+
+    agent.state.target_branch = "main"
+
+    agent.git_tool.get_branch_changes = lambda base_branch: (
+        "committed diff"
+    )
+
+    result = agent.generate_pr_content()
+
+    assert result.title == "Add GitHub PR automation"
+    assert result.description == "Automate GitHub pull request creation."
+    assert fake_summarizer.received_changes == "committed diff"
+    assert fake_generator.received_summary == "Added GitHub PR automation."
+
+def test_create_pull_request_uses_ai_generated_content():
+    from models.pr_content import PullRequestContent
+
+    fake_pr_tool = FakeGitHubPRTool()
+
+    fake_generator = FakePRDescriptionGenerator(
+        PullRequestContent(
+            title="Implement Automated PR Generation",
+            description="## Overview\nAutomated PR generation using Ollama."
+        )
+    )
+
+    agent = Agent(
+        pr_description_generator=fake_generator,
+    )
+
+    agent.pr_tool = fake_pr_tool
+    agent.state.pushed = True
+    agent.state.target_branch = "main"
+    agent.state.base_branch = "main"
+    agent.state.current_branch = "feature/pr-generation"
+    agent.state.commit_message = "Add automated PR generation"
+
+    agent.git_tool.get_branch_changes = lambda base_branch: (
+        "Added PR generation."
+    )
+
+    result = agent.create_pull_request()
+
+    assert result == "https://github.com/test/repo/pull/123"
+    assert fake_pr_tool.received_request.title == (
+        "Implement Automated PR Generation"
+    )
+    assert fake_pr_tool.received_request.description == (
+        "## Overview\nAutomated PR generation using Ollama."
+    )
+    assert agent.state.pr_created is True
