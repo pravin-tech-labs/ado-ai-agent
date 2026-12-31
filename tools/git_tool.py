@@ -246,6 +246,8 @@ class GitTool:
     def checkout_branch(self, branch_name: str) -> str:
         """Checkout a local branch or create a tracking branch from remote."""
 
+        self.validate_branch_name(branch_name)
+
         if not self.is_branch_exists(branch_name):
             raise ValueError(
                 f"Branch '{branch_name}' does not exist."
