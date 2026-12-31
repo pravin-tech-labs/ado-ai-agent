@@ -559,34 +559,6 @@ def test_generate_pr_content():
         pr_description_generator=fake_generator,
     )
 
-    agent.git_tool.get_staged_changes = lambda: "staged diff"
-
-    result = agent.generate_pr_content()
-
-    assert result.title == "Add GitHub PR automation"
-    assert result.description == "Automate GitHub pull request creation."
-    assert fake_summarizer.received_changes == "staged diff"
-    assert fake_generator.received_summary == "Added GitHub PR automation."
-
-def test_generate_pr_content():
-    from models.pr_content import PullRequestContent
-
-    fake_summarizer = FakeGitChangeSummarizer(
-        summary="Added GitHub PR automation."
-    )
-
-    fake_generator = FakePRDescriptionGenerator(
-        PullRequestContent(
-            title="Add GitHub PR automation",
-            description="Automate GitHub pull request creation."
-        )
-    )
-
-    agent = Agent(
-        git_change_summarizer=fake_summarizer,
-        pr_description_generator=fake_generator,
-    )
-
     agent.state.base_branch = "main"
     agent.state.target_branch = "feature/test-pr"
 
@@ -619,7 +591,7 @@ def test_create_pull_request_uses_ai_generated_content():
 
     agent.pr_tool = fake_pr_tool
     agent.state.pushed = True
-    agent.state.target_branch = "main"
+    agent.state.target_branch = "feature/pr-generation"
     agent.state.base_branch = "main"
     agent.state.current_branch = "feature/pr-generation"
     agent.state.commit_message = "Add automated PR generation"
