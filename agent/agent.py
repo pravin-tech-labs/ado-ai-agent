@@ -105,13 +105,22 @@ class Agent:
         return branch_name
 
     def create_feature_branch(self, task_description: str) -> str:
-        """Create a feature branch and save it in agent state."""
+        """Create a unique feature branch and save it in agent state."""
         if self.determine_next_action() != AgentAction.CREATE_BRANCH:
             raise RuntimeError(
                 "Agent is not ready to create a feature branch."
             )
 
-        branch_name = self.generate_branch_name(task_description)
+        base_branch_name = self.generate_branch_name(task_description)
+
+        branch_name = base_branch_name
+        suffix = 2
+
+        while self.git_tool.is_branch_exists(branch_name):
+            branch_name = f"{base_branch_name}-{suffix}"
+            suffix += 1
+
+            self.git_tool.validate_branch_name(branch_name)
 
         self.git_tool.create_branch(branch_name)
 

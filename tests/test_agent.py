@@ -215,6 +215,48 @@ def test_create_feature_branch_updates_agent_state(temp_repo):
     assert agent.state.current_branch == branch_name
     assert agent.git_tool.get_current_branch() == branch_name
 
+def test_create_feature_branch_handles_existing_branch(temp_repo):
+    agent = create_test_agent(
+        temp_repo,
+        "add-login-tests",
+    )
+
+    # Create the branch beforehand to simulate a collision.
+    agent.git_tool.repo.create_head("feature/add-login-tests")
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("modified content")
+
+    agent.inspect_repository()
+
+    branch_name = agent.create_feature_branch(
+        "Add login tests"
+    )
+
+    assert branch_name == "feature/add-login-tests-2"
+    assert agent.state.target_branch == branch_name
+    assert agent.git_tool.get_current_branch() == branch_name
+
+def test_create_feature_branch_handles_multiple_collisions(temp_repo):
+    agent = create_test_agent(
+        temp_repo,
+        "add-login-tests",
+    )
+
+    agent.git_tool.repo.create_head("feature/add-login-tests")
+    agent.git_tool.repo.create_head("feature/add-login-tests-2")
+
+    test_file = temp_repo / "test.txt"
+    test_file.write_text("modified content")
+
+    agent.inspect_repository()
+
+    branch_name = agent.create_feature_branch(
+        "Add login tests"
+    )
+
+    assert branch_name == "feature/add-login-tests-3"
+    assert agent.git_tool.get_current_branch() == branch_name
 
 def test_create_feature_branch_preserves_changes(temp_repo):
     agent = create_test_agent(
