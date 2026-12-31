@@ -174,7 +174,7 @@ class Agent:
                 "Target branch is not available."
             )
 
-        self.git_tool.push_changes(self.state.target_branch)
+        self.git_tool.push_changes(branch_name=self.state.target_branch)
 
         self.state.pushed = True
 
