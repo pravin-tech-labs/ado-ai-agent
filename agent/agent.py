@@ -254,7 +254,7 @@ class Agent:
             raise RuntimeError("Target branch is not configured.")
 
         branch_changes = self.git_tool.get_branch_changes(
-            self.state.target_branch
+            self.state.base_branch
         )
 
         change_summary = self.git_change_summarizer.summarize(

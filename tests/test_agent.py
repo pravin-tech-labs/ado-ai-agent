@@ -1,6 +1,7 @@
 
 import pytest
 
+from agent import agent
 from agent.agent import Agent
 from agent.actions import AgentAction
 from agent.branch_name_generator import BranchNameGenerator
@@ -586,7 +587,8 @@ def test_generate_pr_content():
         pr_description_generator=fake_generator,
     )
 
-    agent.state.target_branch = "main"
+    agent.state.base_branch = "main"
+    agent.state.target_branch = "feature/test-pr"
 
     agent.git_tool.get_branch_changes = lambda base_branch: (
         "committed diff"
