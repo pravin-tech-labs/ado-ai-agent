@@ -1,4 +1,7 @@
+import sys
+
 from agent.agent import Agent
+
 
 agent = Agent(repo_path=".")
 
@@ -12,3 +15,4 @@ try:
 
 except Exception as error:
     print(f"\nWorkflow failed: {error}")
+    sys.exit(1)
