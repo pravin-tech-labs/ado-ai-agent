@@ -1,13 +1,12 @@
 import pytest
-from git import Repo
 
 from tools.git_tool import GitTool
 from types import SimpleNamespace
-from git import Repo, Git
+from git import Git, Repo
 
 @pytest.fixture
 def temp_remote(tmp_path):
-    remote_path = tmp_path / "remote.git"
+    remote_path = tmp_path.parent / f"{tmp_path.name}-remote.git"
     Repo.init(remote_path, bare=True)
 
     return remote_path
@@ -451,7 +450,6 @@ def test_get_staged_changes_with_empty_diff(temp_repo, monkeypatch):
         git_tool.get_staged_changes()
 
 def test_get_branch_changes(temp_repo):
-    from tools.git_tool import GitTool
 
     git_tool = GitTool(str(temp_repo))
 
@@ -478,7 +476,6 @@ def test_get_branch_changes(temp_repo):
 
 
 def test_get_branch_changes_rejects_empty_base_branch(temp_repo):
-    from tools.git_tool import GitTool
 
     git_tool = GitTool(str(temp_repo))
 
@@ -520,3 +517,34 @@ def test_is_branch_exists_returns_false(temp_repo):
     assert git_tool.is_branch_exists(
         "feature/non-existing"
     ) is False
+
+def test_checkout_remote_only_branch(temp_repo, temp_remote):
+    git_tool = GitTool(temp_repo)
+
+    # Configure remote
+    git_tool.repo.create_remote(
+        "origin",
+        temp_remote.as_uri()
+    )
+
+    # Create and push a feature branch
+    git_tool.create_branch("feature/remote-test")
+    git_tool.push_changes()
+
+    # Switch back to master and delete local feature branch
+    git_tool.checkout_branch("master")
+    git_tool.repo.delete_head("feature/remote-test")
+
+    # Fetch remote references
+    git_tool.repo.remotes.origin.fetch()
+
+    # Verify remote branch exists but local branch doesn't
+    assert git_tool.is_remote_branch_exists("feature/remote-test")
+    assert not git_tool.is_local_branch_exists("feature/remote-test")
+
+    # Checkout remote-only branch
+    result = git_tool.checkout_branch("feature/remote-test")
+
+    assert result == "feature/remote-test"
+    assert git_tool.get_current_branch() == "feature/remote-test"
+    assert git_tool.is_local_branch_exists("feature/remote-test")

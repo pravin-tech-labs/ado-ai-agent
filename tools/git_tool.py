@@ -244,58 +244,69 @@ class GitTool:
             raise
 
     def checkout_branch(self, branch_name: str) -> str:
-        try:
-            # Validate the branch name before checking it out
-            self.validate_branch_name(branch_name)
+        """Checkout a local branch or create a tracking branch from remote."""
 
-            # Check if the branch exists
-            if not self.is_branch_exists(branch_name):
-                raise ValueError(f"Branch '{branch_name}' does not exist.")
+        if not self.is_branch_exists(branch_name):
+            raise ValueError(
+                f"Branch '{branch_name}' does not exist."
+            )
 
-            # Check Uncommitted changes before switching branches
-            if self.has_uncommitted_changes():
+        if self.has_uncommitted_changes():
+            raise RuntimeError(
+                "Cannot checkout branch with uncommitted changes."
+            )
+
+        if self.is_local_branch_exists(branch_name):
+            self.repo.git.checkout(branch_name)
+
+        else:
+            remote_name = next(
+                (
+                    remote.name
+                    for remote in self.repo.remotes
+                    if any(
+                        ref.remote_head == branch_name
+                        for ref in remote.refs
+                    )
+                ),
+                None,
+            )
+
+            if remote_name is None:
                 raise RuntimeError(
-                    "Cannot checkout branch because the repository "
-                    "contains uncommitted changes."
+                    f"Remote branch '{branch_name}' could not be found."
                 )
 
-            # Checkout the branch
-            branch = self.repo.branches[branch_name]
-            branch.checkout()
-            logger.info(f"Checked out to branch '{branch_name}' successfully.")
+            self.repo.git.checkout(
+                "-b",
+                branch_name,
+                f"{remote_name}/{branch_name}",
+            )
 
-            return branch_name
+        logger.info(f"Checked out branch: {branch_name}")
 
-        except Exception as error:
-            logger.error(f"Failed to checkout branch '{branch_name}': {error}")
-            raise
+        return branch_name
+
+    def is_local_branch_exists(self, branch_name: str) -> bool:
+        return branch_name in [
+            branch.name for branch in self.repo.branches
+        ]
+
+
+    def is_remote_branch_exists(self, branch_name: str) -> bool:
+        return any(
+            ref.remote_head == branch_name
+            for remote in self.repo.remotes
+            for ref in remote.refs
+            if ref.remote_head != "HEAD"
+        )
+
 
     def is_branch_exists(self, branch_name: str) -> bool:
-        try:
-            local_exists = branch_name in [
-                branch.name for branch in self.repo.branches
-            ]
-
-            remote_exists = any(
-                ref.remote_head == branch_name
-                for remote in self.repo.remotes
-                for ref in remote.refs
-                if ref.remote_head != "HEAD"
-            )
-
-            exists = local_exists or remote_exists
-
-            logger.info(
-                f"Branch '{branch_name}' exists: {exists}"
-            )
-
-            return exists
-
-        except Exception as error:
-            logger.error(
-                f"Failed to check if branch exists: {error}"
-            )
-            raise
+        return (
+            self.is_local_branch_exists(branch_name)
+            or self.is_remote_branch_exists(branch_name)
+        )
 
     def validate_branch_name(self, branch_name: str) -> bool:
         if not branch_name or not branch_name.strip():
@@ -424,7 +435,7 @@ class GitTool:
                 self.validate_branch_name(branch_name)
 
             # Check if branch exists
-            if not self.is_branch_exists(branch_name):
+            if not self.is_local_branch_exists(branch_name):
                 raise ValueError(
                     f"Branch '{branch_name}' does not exist."
                 )
@@ -477,12 +488,12 @@ class GitTool:
                     "Source and target branches cannot be the same."
                 )
 
-            if not self.is_branch_exists(source_branch):
+            if not self.is_local_branch_exists(source_branch):
                 raise ValueError(
                     f"Source branch '{source_branch}' does not exist."
                 )
 
-            if not self.is_branch_exists(target_branch):
+            if not self.is_local_branch_exists(target_branch):
                 raise ValueError(
                     f"Target branch '{target_branch}' does not exist."
                 )
