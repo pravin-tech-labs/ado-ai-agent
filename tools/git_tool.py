@@ -272,12 +272,29 @@ class GitTool:
 
     def is_branch_exists(self, branch_name: str) -> bool:
         try:
-            exists = branch_name in [branch.name for branch in self.repo.branches]
-            logger.info(f"Branch '{branch_name}' exists: {exists}")
+            local_exists = branch_name in [
+                branch.name for branch in self.repo.branches
+            ]
+
+            remote_exists = any(
+                ref.remote_head == branch_name
+                for remote in self.repo.remotes
+                for ref in remote.refs
+                if ref.remote_head != "HEAD"
+            )
+
+            exists = local_exists or remote_exists
+
+            logger.info(
+                f"Branch '{branch_name}' exists: {exists}"
+            )
+
             return exists
-        
+
         except Exception as error:
-            logger.error(f"Failed to check if branch exists: {error}")
+            logger.error(
+                f"Failed to check if branch exists: {error}"
+            )
             raise
 
     def validate_branch_name(self, branch_name: str) -> bool:

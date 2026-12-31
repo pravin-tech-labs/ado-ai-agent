@@ -484,3 +484,39 @@ def test_get_branch_changes_rejects_empty_base_branch(temp_repo):
 
     with pytest.raises(ValueError, match="Base branch cannot be empty"):
         git_tool.get_branch_changes("")
+
+def test_is_branch_exists_remote_branch(temp_repo):
+    git_tool = GitTool(temp_repo)
+
+    remote_branch = SimpleNamespace(
+        remote_head="feature/remote-branch"
+    )
+
+    fake_remote = SimpleNamespace(
+        refs=[remote_branch]
+    )
+
+    fake_repo = SimpleNamespace(
+        branches=[],
+        remotes=[fake_remote]
+    )
+
+    git_tool.repo = fake_repo
+
+    assert git_tool.is_branch_exists(
+        "feature/remote-branch"
+    ) is True
+
+def test_is_branch_exists_returns_false(temp_repo):
+    git_tool = GitTool(temp_repo)
+
+    fake_repo = SimpleNamespace(
+        branches=[],
+        remotes=[]
+    )
+
+    git_tool.repo = fake_repo
+
+    assert git_tool.is_branch_exists(
+        "feature/non-existing"
+    ) is False
