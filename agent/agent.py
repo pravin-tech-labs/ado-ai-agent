@@ -264,3 +264,36 @@ class Agent:
         return self.pr_description_generator.generate(
             change_summary
         )
+
+    def run_workflow(self, task_description: str) -> str:
+        """
+        Execute the complete Git and GitHub PR automation workflow.
+        """
+
+        try:
+            # 1. Inspect repository
+            self.inspect_repository()
+
+            if not self.state.changed_files:
+                raise RuntimeError("No changed files found in the repository.")
+
+            # 2. Create feature branch
+            self.create_feature_branch(task_description)
+
+            # 3. Stage changes
+            self.stage_changes()
+
+            # 4. Generate commit message and commit
+            self.commit_changes()
+
+            # 5. Push feature branch
+            self.push_changes()
+
+            # 6. Generate PR content and create pull request
+            pr_url = self.create_pull_request()
+
+            return pr_url
+
+        except Exception as error:
+            self.state.error = str(error)
+            raise
