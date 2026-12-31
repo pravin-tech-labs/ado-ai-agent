@@ -1,6 +1,7 @@
 
 import pytest
 
+from agent import agent
 from agent.agent import Agent
 from agent.actions import AgentAction
 from agent.branch_name_generator import BranchNameGenerator
@@ -558,35 +559,8 @@ def test_generate_pr_content():
         pr_description_generator=fake_generator,
     )
 
-    agent.git_tool.get_staged_changes = lambda: "staged diff"
-
-    result = agent.generate_pr_content()
-
-    assert result.title == "Add GitHub PR automation"
-    assert result.description == "Automate GitHub pull request creation."
-    assert fake_summarizer.received_changes == "staged diff"
-    assert fake_generator.received_summary == "Added GitHub PR automation."
-
-def test_generate_pr_content():
-    from models.pr_content import PullRequestContent
-
-    fake_summarizer = FakeGitChangeSummarizer(
-        summary="Added GitHub PR automation."
-    )
-
-    fake_generator = FakePRDescriptionGenerator(
-        PullRequestContent(
-            title="Add GitHub PR automation",
-            description="Automate GitHub pull request creation."
-        )
-    )
-
-    agent = Agent(
-        git_change_summarizer=fake_summarizer,
-        pr_description_generator=fake_generator,
-    )
-
-    agent.state.target_branch = "main"
+    agent.state.base_branch = "main"
+    agent.state.target_branch = "feature/test-pr"
 
     agent.git_tool.get_branch_changes = lambda base_branch: (
         "committed diff"
@@ -617,7 +591,7 @@ def test_create_pull_request_uses_ai_generated_content():
 
     agent.pr_tool = fake_pr_tool
     agent.state.pushed = True
-    agent.state.target_branch = "main"
+    agent.state.target_branch = "feature/pr-generation"
     agent.state.base_branch = "main"
     agent.state.current_branch = "feature/pr-generation"
     agent.state.commit_message = "Add automated PR generation"
@@ -636,3 +610,97 @@ def test_create_pull_request_uses_ai_generated_content():
         "## Overview\nAutomated PR generation using Ollama."
     )
     assert agent.state.pr_created is True
+
+def test_run_workflow_success(monkeypatch):
+    agent = Agent()
+    execution_order = []
+
+    def fake_inspect():
+        execution_order.append("inspect")
+        agent.state.changed_files = ["app.py"]
+        agent.state.current_branch = "main"
+        agent.state.base_branch = "main"
+        return agent.state
+
+    def fake_create_branch(task_description):
+        execution_order.append("create_branch")
+        agent.state.target_branch = "feature/test-workflow"
+        agent.state.current_branch = "feature/test-workflow"
+        return agent.state.target_branch
+
+    def fake_stage():
+        execution_order.append("stage")
+        return ["app.py"]
+
+    def fake_commit():
+        execution_order.append("commit")
+        agent.state.committed = True
+        agent.state.commit_message = "Add workflow automation"
+        return agent.state.commit_message
+
+    def fake_push():
+        execution_order.append("push")
+        agent.state.pushed = True
+        return agent.state.target_branch
+
+    def fake_create_pr():
+        execution_order.append("create_pr")
+        agent.state.pr_created = True
+        agent.state.pull_request_url = (
+            "https://github.com/test/repo/pull/123"
+        )
+        return agent.state.pull_request_url
+
+    monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "create_feature_branch", fake_create_branch)
+    monkeypatch.setattr(agent, "stage_changes", fake_stage)
+    monkeypatch.setattr(agent, "commit_changes", fake_commit)
+    monkeypatch.setattr(agent, "push_changes", fake_push)
+    monkeypatch.setattr(agent, "create_pull_request", fake_create_pr)
+
+    result = agent.run_workflow("Add workflow automation")
+
+    assert result == "https://github.com/test/repo/pull/123"
+
+    assert execution_order == [
+        "inspect",
+        "create_branch",
+        "stage",
+        "commit",
+        "push",
+        "create_pr",
+    ]
+
+    assert agent.state.committed is True
+    assert agent.state.pushed is True
+    assert agent.state.pr_created is True
+    assert agent.state.error is None
+
+def test_run_workflow_stops_when_staging_fails(monkeypatch):
+    agent = Agent()
+
+    def fake_inspect():
+        agent.state.changed_files = ["app.py"]
+        agent.state.current_branch = "main"
+        agent.state.base_branch = "main"
+        return agent.state
+
+    def fake_create_branch(task_description):
+        agent.state.target_branch = "feature/test-workflow"
+        agent.state.current_branch = "feature/test-workflow"
+        return agent.state.target_branch
+
+    def fake_stage():
+        raise RuntimeError("Staging failed")
+
+    monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "create_feature_branch", fake_create_branch)
+    monkeypatch.setattr(agent, "stage_changes", fake_stage)
+
+    with pytest.raises(RuntimeError, match="Staging failed"):
+        agent.run_workflow("Add workflow automation")
+
+    assert agent.state.error == "Staging failed"
+    assert agent.state.committed is False
+    assert agent.state.pushed is False
+    assert agent.state.pr_created is False

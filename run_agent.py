@@ -1,13 +1,18 @@
+import sys
 
 from agent.agent import Agent
 
+
 agent = Agent(repo_path=".")
 
-# Inspect repository
-agent.inspect_repository()
+task_description = "Automate the end-to-end GitHub PR workflow"
 
-# Generate commit message and commit staged changes
-commit_message = agent.commit_changes()
+try:
+    pr_url = agent.run_workflow(task_description)
 
-print(f"\nGenerated commit message: {commit_message}")
-print("Changes committed successfully!")
+    print("\nWorkflow completed successfully!")
+    print(f"Pull Request URL: {pr_url}")
+
+except Exception as error:
+    print(f"\nWorkflow failed: {error}")
+    sys.exit(1)
