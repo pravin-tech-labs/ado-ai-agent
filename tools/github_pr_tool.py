@@ -36,17 +36,47 @@ class GitHubPRTool(PRTool):
         self.token = settings.github_token
         self.client = GitHubAPIClient(self.token)
 
+    def get_existing_pull_request(
+        self,
+        source_branch: str,
+        target_branch: str,
+    ) -> str | None:
+        """
+        Find an existing open pull request for the given branches.
+        """
+        response = self.client.get(
+            f"/repos/{self.repository}/pulls",
+            params={
+                "state": "open",
+                "head": f"{self.repository.split('/')[0]}:{source_branch}",
+                "base": target_branch,
+            },
+        )
+
+        if response:
+            return response[0]["html_url"]
+
+        return None
+
     def create_pull_request(
-    self,
-    request: PullRequestRequest,
+        self,
+        request: PullRequestRequest,
     ) -> str:
         """
-        Create a pull request on GitHub.
+        Create a pull request on GitHub if one does not already exist.
         """
         if not isinstance(request, PullRequestRequest):
             raise ValueError(
                 "Request must be a PullRequestRequest."
             )
+
+        existing_pr_url = self.get_existing_pull_request(
+            request.source_branch,
+            request.target_branch,
+        )
+
+        if existing_pr_url:
+            return existing_pr_url
 
         payload = {
             "title": request.title,

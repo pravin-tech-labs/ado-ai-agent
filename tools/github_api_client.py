@@ -51,6 +51,32 @@ class GitHubAPIClient:
 
         return self._handle_response(response)
 
+    def get(self, endpoint: str, params: dict | None = None) -> list | dict:
+        """
+        Send a GET request to the GitHub API.
+        """
+        if not isinstance(endpoint, str):
+            raise ValueError("Endpoint must be a string.")
+
+        endpoint = endpoint.strip()
+
+        if not endpoint:
+            raise ValueError("Endpoint cannot be empty.")
+
+        if params is not None and not isinstance(params, dict):
+            raise ValueError("Params must be a dictionary.")
+
+        url = f"{self.BASE_URL}{endpoint}"
+
+        response = requests.get(
+            url,
+            headers=self._get_headers(),
+            params=params,
+            timeout=30,
+        )
+
+        return self._handle_response(response)
+
     def _handle_response(self, response: requests.Response) -> dict:
         """
         Validate a GitHub API response and return its JSON data.
