@@ -23,9 +23,10 @@ class Agent:
         commit_message_generator: CommitMessageGenerator | None = None,
         git_change_summarizer: GitChangeSummarizer | None = None,
         pr_description_generator: PRDescriptionGenerator | None = None,
+        github_repository: str | None = None,
     ):
         self.git_tool = GitTool(repo_path)
-        self.pr_tool = GitHubPRTool()
+        self.pr_tool = GitHubPRTool(repository=github_repository)
         self.state = AgentState()
 
         # Create an LLM only when a generator needs one.

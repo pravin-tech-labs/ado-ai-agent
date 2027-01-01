@@ -18,7 +18,7 @@ class GitTool:
         self.repo = None
         
         try:
-            self.repo = Repo(repo_path)
+            self.repo = Repo(repo_path, search_parent_directories=False)
             logger.info(f"Git repository initialized: {repo_path}")
 
         except InvalidGitRepositoryError:
@@ -77,6 +77,31 @@ class GitTool:
         except Exception as error:
             logger.error(f"Failed to get all changed files: {error}")
             raise
+
+    def get_remote_url(self, remote_name: str = "origin") -> str:
+        """
+        Get the URL of a configured Git remote.
+        """
+
+        try:
+            remote = self.repo.remote(remote_name)
+            remote_url = remote.url.strip()
+
+            if not remote_url:
+                raise RuntimeError(
+                    f"Remote '{remote_name}' has an empty URL."
+                )
+
+            logger.info(
+                f"Git remote URL retrieved: {remote_url}"
+            )
+
+            return remote_url
+
+        except ValueError as error:
+            raise RuntimeError(
+                f"Git remote '{remote_name}' is not configured."
+            ) from error
 
     # ==========================================================
     # Changes
