@@ -336,6 +336,7 @@ def test_commit_changes_updates_agent_state(temp_repo):
     agent = create_test_agent(
         temp_repo,
         "commit-changes",
+        "Add updated test content",
     )
 
     test_file = temp_repo / "test.txt"
@@ -346,16 +347,13 @@ def test_commit_changes_updates_agent_state(temp_repo):
     agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
-    commit_message = agent.commit_changes(
-        "Add updated test content"
-    )
+    commit_message = agent.commit_changes()
 
     assert commit_message == "Add updated test content"
     assert agent.state.commit_message == "Add updated test content"
     assert agent.state.committed is True
-
+    assert agent.state.staged is False
     assert not agent.git_tool.get_staged_files()
-
 
 def test_generate_commit_message_from_staged_changes(temp_repo):
     agent = create_test_agent(
@@ -375,7 +373,6 @@ def test_generate_commit_message_from_staged_changes(temp_repo):
     commit_message = agent.generate_commit_message()
 
     assert commit_message == "Add login validation tests"
-
 
 def test_commit_changes_generates_message_automatically(temp_repo):
     agent = create_test_agent(
@@ -399,11 +396,11 @@ def test_commit_changes_generates_message_automatically(temp_repo):
     assert agent.state.committed is True
     assert not agent.git_tool.get_staged_files()
 
-
 def test_commit_changes_requires_staged_files(temp_repo):
     agent = create_test_agent(
         temp_repo,
         "commit-without-staging",
+        "Add commit message",
     )
 
     test_file = temp_repo / "test.txt"
@@ -412,16 +409,19 @@ def test_commit_changes_requires_staged_files(temp_repo):
     agent.inspect_repository()
     agent.create_feature_branch("Commit without staging")
 
-    with pytest.raises(RuntimeError):
-        agent.commit_changes("Commit changes")
+    with pytest.raises(
+        RuntimeError,
+        match="No staged files available to commit",
+    ):
+        agent.commit_changes()
 
     assert agent.state.committed is False
-
 
 def test_commit_changes_rejects_empty_message(temp_repo):
     agent = create_test_agent(
         temp_repo,
         "empty-commit-message",
+        "",
     )
 
     test_file = temp_repo / "test.txt"
@@ -432,11 +432,13 @@ def test_commit_changes_rejects_empty_message(temp_repo):
     agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
-    with pytest.raises(ValueError):
-        agent.commit_changes("")
+    with pytest.raises(
+        ValueError,
+        match="LLM returned an empty commit message",
+    ):
+        agent.commit_changes()
 
     assert agent.state.committed is False
-
 
 def test_push_changes_requires_commit(temp_repo):
     agent = create_test_agent(
@@ -538,37 +540,55 @@ def test_determine_next_action_full_workflow():
     assert agent.determine_next_action() == AgentAction.NO_ACTION
 
 def test_create_pull_request(monkeypatch):
-    agent = Agent()
+    from models.pr_content import PullRequestContent
 
+    fake_pr_tool = FakeGitHubPRTool()
+
+    fake_summarizer = FakeGitChangeSummarizer(
+        summary="Added automated login tests."
+    )
+
+    fake_generator = FakePRDescriptionGenerator(
+        PullRequestContent(
+            title="Add automated login tests",
+            description="## Overview\nAutomated login test improvements."
+        )
+    )
+
+    agent = Agent(
+        git_change_summarizer=fake_summarizer,
+        pr_description_generator=fake_generator,
+    )
+
+    agent.pr_tool = fake_pr_tool
     agent.state.pushed = True
     agent.state.target_branch = "feature/login-tests"
     agent.state.base_branch = "main"
     agent.state.commit_message = "Add login tests"
 
-    def fake_create_pull_request(request):
-        assert request.source_branch == "feature/login-tests"
-        assert request.target_branch == "main"
-        assert request.title == "Add login tests"
-        assert request.description == "Automated login test improvements."
-
-        return "https://github.com/owner/repository/pull/1"
-
     monkeypatch.setattr(
-        agent.pr_tool,
-        "create_pull_request",
-        fake_create_pull_request,
+        agent.git_tool,
+        "get_branch_changes",
+        lambda base_branch: "Login test changes",
     )
 
-    result = agent.create_pull_request(
-        "Automated login test improvements."
+    result = agent.create_pull_request()
+
+    assert result == "https://github.com/test/repo/pull/123"
+
+    assert fake_pr_tool.received_request.source_branch == (
+        "feature/login-tests"
+    )
+    assert fake_pr_tool.received_request.target_branch == "main"
+    assert fake_pr_tool.received_request.title == (
+        "Add automated login tests"
+    )
+    assert fake_pr_tool.received_request.description == (
+        "## Overview\nAutomated login test improvements."
     )
 
-    assert result == "https://github.com/owner/repository/pull/1"
-    assert agent.state.pull_request_url == (
-        "https://github.com/owner/repository/pull/1"
-    )
+    assert agent.state.pull_request_url == result
     assert agent.state.pr_created is True
-
 
 def test_generate_commit_message_uses_summarized_changes(temp_repo):
     expected_summary = "Added login validation and error handling"

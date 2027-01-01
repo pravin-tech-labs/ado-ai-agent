@@ -234,23 +234,23 @@ class Agent:
         )
         return commit_message
     
-    def commit_changes(self, commit_message: str | None = None) -> str:
-        """Commit staged changes using a provided or AI-generated message."""
+    def commit_changes(self) -> str:
+        """Commit staged changes using an AI-generated message."""
 
         if not self.git_tool.get_staged_files():
             raise RuntimeError("No staged files available to commit.")
-        
-        if commit_message is not None:
-            if not commit_message.strip():
-                raise ValueError("Commit message cannot be empty.")
-            final_commit_message = commit_message.strip()
-        else:
-            final_commit_message = self.generate_commit_message()
-            
+
+        final_commit_message = self.generate_commit_message()
+
+        if not final_commit_message.strip():
+            raise ValueError("AI generated an empty commit message.")
+
         self.git_tool.commit_changes(final_commit_message)
+
         self.state.commit_message = final_commit_message
         self.state.committed = True
         self.state.staged = False
+
         return self.state.commit_message
 
     def push_changes(self) -> str:
@@ -299,27 +299,24 @@ class Agent:
             "title": self.state.commit_message,
         }
 
-    def create_pull_request(self, description: str = "") -> str:
+    def create_pull_request(self) -> str:
         """
-        Creates a GitHub pull request using AI-generated content
-        when a manual description is not provided.
+        Create a GitHub pull request using AI-generated content.
         """
 
         if not self.state.pushed:
-            raise RuntimeError("Changes must be pushed before creating a PR.")
+            raise RuntimeError(
+                "Changes must be pushed before creating a pull request."
+            )
 
         if self.state.pr_created:
-            raise RuntimeError("Pull request has already been created.")
+            raise RuntimeError(
+                "Pull request has already been created."
+            )
 
         pr_details = self.prepare_pull_request()
 
-        if description.strip():
-            pr_content = PullRequestContent(
-                title=pr_details["title"],
-                description=description,
-            )
-        else:
-            pr_content = self.generate_pr_content()
+        pr_content = self.generate_pr_content()
 
         request = PullRequestRequest(
             source_branch=pr_details["source_branch"],
@@ -362,6 +359,7 @@ class Agent:
         """
 
         try:
+            print("\n[1/7] Inspecting repository...")
             self.inspect_repository()
 
             if not self.state.changed_files and not self.state.committed:
@@ -369,13 +367,17 @@ class Agent:
                     "No changed files found in the repository."
                 )
 
+            print(
+                f"Found {len(self.state.changed_files)} changed file(s)."
+            )
+
             # Ask the user to select files before starting the workflow.
-            # Skip selection when resuming an already staged or committed workflow.
             if (
                 not self.state.selected_files
                 and not self.state.staged
                 and not self.state.committed
             ):
+                print("\n[2/7] Waiting for file selection...")
                 self.select_files()
 
             while True:
@@ -399,19 +401,33 @@ class Agent:
                 )
 
                 if next_action == AgentAction.CREATE_BRANCH:
-                    self.create_feature_branch(task_description)
+                    print("\n[3/7] AI is generating a feature branch name...")
+                    branch = self.create_feature_branch(task_description)
+                    print(f"Feature branch created: {branch}")
 
                 elif next_action == AgentAction.STAGE_CHANGES:
-                    self.stage_changes()
+                    print("\n[4/7] Staging selected files...")
+                    staged_files = self.stage_changes()
+                    print(f"Successfully staged {len(staged_files)} file(s).")
 
                 elif next_action == AgentAction.COMMIT:
-                    self.commit_changes()
+                    print("\n[5/7] AI is generating a commit message...")
+                    commit_message = self.commit_changes()
+                    print(f"Commit created: {commit_message}")
 
                 elif next_action == AgentAction.PUSH:
-                    self.push_changes()
+                    print("\n[6/7] Pushing changes to GitHub...")
+                    branch = self.push_changes()
+                    print(f"Successfully pushed branch: {branch}")
 
                 elif next_action == AgentAction.CREATE_PR:
-                    return self.create_pull_request()
+                    print("\n[7/7] AI is generating pull request content...")
+                    print("Creating GitHub pull request...")
+
+                    pr_url = self.create_pull_request()
+
+                    print("Pull request created successfully!")
+                    return pr_url
 
                 current_state = (
                     self.state.staged,
@@ -430,4 +446,5 @@ class Agent:
 
         except Exception as error:
             self.state.error = str(error)
+            print(f"\nWorkflow error: {error}")
             raise

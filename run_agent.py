@@ -1,4 +1,3 @@
-
 import sys
 
 from agent.agent import Agent
@@ -17,16 +16,26 @@ def main():
         print("\nTask description cannot be empty.")
         sys.exit(1)
 
-    agent = Agent(repo_path=".")
-
     try:
+        print("\nInitializing AI GitHub PR Agent...")
+
+        agent = Agent(repo_path=".")
+
+        print("\nStarting automated PR workflow...")
+        print("The agent will now inspect your repository.\n")
+
         pr_url = agent.run_workflow(task_description)
 
-        print("\nWorkflow completed successfully!")
-        print(f"Pull Request URL: {pr_url}")
+        print("\n===================================")
+        print("       Workflow Completed!")
+        print("===================================")
+        print(f"\nPull Request URL: {pr_url}")
 
     except Exception as error:
-        print(f"\nWorkflow failed: {error}")
+        print("\n===================================")
+        print("       Workflow Failed!")
+        print("===================================")
+        print(f"\nError: {error}")
         sys.exit(1)
 
 
