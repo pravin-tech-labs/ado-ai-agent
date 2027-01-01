@@ -882,3 +882,29 @@ class GitTool:
                 f"Failed to stage files {files}: {error}"
             )
             raise
+
+    def unstage_all_files(self) -> list[str]:
+        """
+        Unstage all previously staged files without discarding changes.
+        """
+
+        try:
+            staged_files = self.get_staged_files()
+
+            if not staged_files:
+                logger.info("No previously staged files to unstage.")
+                return []
+
+            self.repo.index.reset()
+
+            logger.info(
+                f"Successfully unstaged files: {staged_files}"
+            )
+
+            return staged_files
+
+        except Exception as error:
+            logger.error(
+                f"Failed to unstage files: {error}"
+            )
+            raise

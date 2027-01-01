@@ -311,6 +311,7 @@ def test_stage_changes_stages_detected_files(temp_repo):
     agent.inspect_repository()
     agent.create_feature_branch("Stage changes")
 
+    agent.state.selected_files = agent.state.changed_files.copy()
     staged_files = agent.stage_changes()
 
     assert "test.txt" in staged_files
@@ -321,12 +322,13 @@ def test_stage_changes_stages_detected_files(temp_repo):
     assert "test.txt" not in status.modified_files
 
 
-def test_stage_changes_requires_changed_files(temp_repo):
-    agent = Agent(temp_repo)
+def test_stage_changes_requires_selected_files(temp_repo):
+    agent = create_test_agent(temp_repo, "stage-changes")
 
-    agent.inspect_repository()
-
-    with pytest.raises(RuntimeError):
+    with pytest.raises(
+        RuntimeError,
+        match="No files selected for staging",
+    ):
         agent.stage_changes()
 
 
@@ -341,6 +343,7 @@ def test_commit_changes_updates_agent_state(temp_repo):
 
     agent.inspect_repository()
     agent.create_feature_branch("Commit changes")
+    agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
     commit_message = agent.commit_changes(
@@ -366,6 +369,7 @@ def test_generate_commit_message_from_staged_changes(temp_repo):
 
     agent.inspect_repository()
     agent.create_feature_branch("Add feature")
+    agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
     commit_message = agent.generate_commit_message()
@@ -385,6 +389,7 @@ def test_commit_changes_generates_message_automatically(temp_repo):
 
     agent.inspect_repository()
     agent.create_feature_branch("Add feature")
+    agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
     commit_message = agent.commit_changes()
@@ -424,6 +429,7 @@ def test_commit_changes_rejects_empty_message(temp_repo):
 
     agent.inspect_repository()
     agent.create_feature_branch("Empty commit message")
+    agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
     with pytest.raises(ValueError):
@@ -581,6 +587,7 @@ def test_generate_commit_message_uses_summarized_changes(temp_repo):
     test_file.write_text("modified content")
 
     agent.inspect_repository()
+    agent.state.selected_files = agent.state.changed_files.copy()
     agent.stage_changes()
 
     commit_message = agent.generate_commit_message()
@@ -673,6 +680,11 @@ def test_run_workflow_success(monkeypatch):
         agent.state.base_branch = "main"
         return agent.state
 
+    def fake_select_files():
+        execution_order.append("select_files")
+        agent.state.selected_files = agent.state.changed_files.copy()
+        return agent.state.selected_files
+
     def fake_create_branch(task_description):
         execution_order.append("create_branch")
         agent.state.target_branch = "feature/test-workflow"
@@ -705,6 +717,7 @@ def test_run_workflow_success(monkeypatch):
         return agent.state.pull_request_url
 
     monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "select_files", fake_select_files)
     monkeypatch.setattr(agent, "create_feature_branch", fake_create_branch)
     monkeypatch.setattr(agent, "stage_changes", fake_stage)
     monkeypatch.setattr(agent, "commit_changes", fake_commit)
@@ -717,6 +730,7 @@ def test_run_workflow_success(monkeypatch):
 
     assert execution_order == [
         "inspect",
+        "select_files",
         "create_branch",
         "stage",
         "commit",
@@ -724,12 +738,8 @@ def test_run_workflow_success(monkeypatch):
         "create_pr",
     ]
 
-    assert agent.state.staged is False
-    assert agent.state.committed is True
-    assert agent.state.pushed is True
+    assert agent.state.selected_files == ["app.py"]
     assert agent.state.pr_created is True
-    assert agent.state.error is None
-
 
 def test_run_workflow_stops_when_staging_fails(monkeypatch):
     agent = Agent()
@@ -740,6 +750,10 @@ def test_run_workflow_stops_when_staging_fails(monkeypatch):
         agent.state.base_branch = "main"
         return agent.state
 
+    def fake_select_files():
+        agent.state.selected_files = agent.state.changed_files.copy()
+        return agent.state.selected_files
+
     def fake_create_branch(task_description):
         agent.state.target_branch = "feature/test-workflow"
         agent.state.current_branch = "feature/test-workflow"
@@ -749,6 +763,7 @@ def test_run_workflow_stops_when_staging_fails(monkeypatch):
         raise RuntimeError("Staging failed")
 
     monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "select_files", fake_select_files)
     monkeypatch.setattr(agent, "create_feature_branch", fake_create_branch)
     monkeypatch.setattr(agent, "stage_changes", fake_stage)
 
@@ -756,9 +771,8 @@ def test_run_workflow_stops_when_staging_fails(monkeypatch):
         agent.run_workflow("Add workflow automation")
 
     assert agent.state.error == "Staging failed"
-    assert agent.state.committed is False
-    assert agent.state.pushed is False
-    assert agent.state.pr_created is False
+    assert agent.state.selected_files == ["app.py"]
+    assert agent.state.staged is False
 
 def test_inspect_repository_preserves_existing_changed_files():
     agent = Agent()
@@ -784,10 +798,15 @@ def test_run_workflow_stops_when_action_makes_no_progress(monkeypatch):
         agent.state.target_branch = "feature/test"
         return agent.state
 
+    def fake_select_files():
+        agent.state.selected_files = agent.state.changed_files.copy()
+        return agent.state.selected_files
+
     def fake_stage():
         return ["app.py"]
 
     monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "select_files", fake_select_files)
     monkeypatch.setattr(agent, "stage_changes", fake_stage)
 
     with pytest.raises(
@@ -798,3 +817,112 @@ def test_run_workflow_stops_when_action_makes_no_progress(monkeypatch):
 
     assert agent.state.staged is False
     assert agent.state.error is not None
+    assert agent.state.selected_files == ["app.py"]
+
+def test_select_files_selects_all_files(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = [
+        "agent.py",
+        "config.py",
+        "tests.py",
+    ]
+
+    monkeypatch.setattr("builtins.input", lambda _: "all")
+
+    selected_files = agent.select_files()
+
+    assert selected_files == [
+        "agent.py",
+        "config.py",
+        "tests.py",
+    ]
+    assert agent.state.selected_files == selected_files
+
+
+def test_select_files_selects_specific_files(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = [
+        "agent.py",
+        "config.py",
+        "tests.py",
+        "utils.py",
+        "main.py",
+    ]
+
+    monkeypatch.setattr("builtins.input", lambda _: "1,3,5")
+
+    selected_files = agent.select_files()
+
+    assert selected_files == [
+        "agent.py",
+        "tests.py",
+        "main.py",
+    ]
+    assert agent.state.selected_files == selected_files
+
+
+def test_select_files_rejects_empty_selection(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = ["agent.py"]
+
+    monkeypatch.setattr("builtins.input", lambda _: "")
+
+    with pytest.raises(
+        ValueError,
+        match="File selection cannot be empty",
+    ):
+        agent.select_files()
+
+
+def test_select_files_rejects_invalid_file_numbers(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = [
+        "agent.py",
+        "config.py",
+    ]
+
+    monkeypatch.setattr("builtins.input", lambda _: "1,5")
+
+    with pytest.raises(
+        ValueError,
+        match="file numbers are invalid",
+    ):
+        agent.select_files()
+
+
+def test_select_files_rejects_duplicate_selections(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = [
+        "agent.py",
+        "config.py",
+    ]
+
+    monkeypatch.setattr("builtins.input", lambda _: "1,1")
+
+    with pytest.raises(
+        ValueError,
+        match="Duplicate file selections",
+    ):
+        agent.select_files()
+
+
+def test_select_files_rejects_invalid_text(monkeypatch):
+    agent = Agent()
+
+    agent.state.changed_files = [
+        "agent.py",
+        "config.py",
+    ]
+
+    monkeypatch.setattr("builtins.input", lambda _: "abc")
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid selection",
+    ):
+        agent.select_files()

@@ -9,7 +9,12 @@ class AgentState:
 
     current_branch: str = ""
     base_branch: str = ""
+
+    # All files detected by Git
     changed_files: list[str] = field(default_factory=list)
+
+    # Files approved by the user for staging
+    selected_files: list[str] = field(default_factory=list)
 
     target_branch: str = ""
 
