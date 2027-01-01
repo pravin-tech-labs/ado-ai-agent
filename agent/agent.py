@@ -78,6 +78,65 @@ class Agent:
 
         return self.state
 
+
+    def select_files(self) -> list[str]:
+        """
+        Allow the user to select files for the current workflow.
+        """
+
+        changed_files = self.state.changed_files
+
+        if not changed_files:
+            raise RuntimeError("No changed files available for selection.")
+
+        print("\nDetected changed files:\n")
+
+        for index, file_path in enumerate(changed_files, start=1):
+            print(f"{index}. {file_path}")
+
+        print("\nEnter file numbers separated by commas (e.g. 1,2,5)")
+        print("Enter 'all' to select every file.")
+
+        selection = input("\nYour selection: ").strip().lower()
+
+        if not selection:
+            raise ValueError("File selection cannot be empty.")
+
+        if selection == "all":
+            selected_files = changed_files.copy()
+        else:
+            try:
+                selected_indices = [
+                    int(value.strip())
+                    for value in selection.split(",")
+                ]
+            except ValueError:
+                raise ValueError(
+                    "Invalid selection. Enter file numbers or 'all'."
+                )
+
+            if len(selected_indices) != len(set(selected_indices)):
+                raise ValueError("Duplicate file selections are not allowed.")
+
+            if any(
+                index < 1 or index > len(changed_files)
+                for index in selected_indices
+            ):
+                raise ValueError("One or more selected file numbers are invalid.")
+
+            selected_files = [
+                changed_files[index - 1]
+                for index in selected_indices
+            ]
+
+        self.state.selected_files = selected_files
+
+        print("\nSelected files:")
+        for file_path in selected_files:
+            print(f"- {file_path}")
+
+        return selected_files
+
     def determine_next_action(self) -> AgentAction:
         """
         Determine the next action based on the current agent state.
@@ -142,18 +201,26 @@ class Agent:
         return branch_name
 
     def stage_changes(self) -> list[str]:
-        """Stage all detected changed files."""
-        if not self.state.changed_files:
-            raise RuntimeError("No changed files available to stage.")
+        """
+        Stage only files explicitly selected by the user.
+        """
 
+        if not self.state.selected_files:
+            raise RuntimeError(
+                "No files selected for staging."
+            )
+
+        # Clear previously staged changes.
+        self.git_tool.unstage_all_files()
+
+        # Stage only user-selected files.
         staged_files = self.git_tool.add_file(
-            self.state.changed_files
+            self.state.selected_files
         )
 
         self.state.staged = bool(staged_files)
 
         return staged_files
-
     
     def generate_commit_message(self) -> str:
         """Generate a commit message from staged Git changes."""
@@ -301,6 +368,15 @@ class Agent:
                 raise RuntimeError(
                     "No changed files found in the repository."
                 )
+
+            # Ask the user to select files before starting the workflow.
+            # Skip selection when resuming an already staged or committed workflow.
+            if (
+                not self.state.selected_files
+                and not self.state.staged
+                and not self.state.committed
+            ):
+                self.select_files()
 
             while True:
                 next_action = self.determine_next_action()
