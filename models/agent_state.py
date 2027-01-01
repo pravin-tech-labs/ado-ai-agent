@@ -15,6 +15,7 @@ class AgentState:
 
     commit_message: str = ""
 
+    staged: bool = False
     committed: bool = False
     pushed: bool = False
     pr_created: bool = False

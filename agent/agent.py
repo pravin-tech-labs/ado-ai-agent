@@ -65,7 +65,8 @@ class Agent:
         if not self.state.base_branch:
             self.state.base_branch = status.branch
 
-        self.state.changed_files = self.git_tool.get_all_changed_files()
+        if not self.state.changed_files:
+            self.state.changed_files = self.git_tool.get_all_changed_files()
 
         return self.state
 
@@ -73,22 +74,25 @@ class Agent:
         """
         Determine the next action based on the current agent state.
         """
+        if self.state.pr_created:
+            return AgentAction.NO_ACTION
+
+        if self.state.pushed:
+            return AgentAction.CREATE_PR
+
+        if self.state.committed:
+            return AgentAction.PUSH
+
+        if self.state.staged:
+            return AgentAction.COMMIT
+
         if not self.state.changed_files:
             return AgentAction.NO_ACTION
 
         if self.state.current_branch == self.state.base_branch:
             return AgentAction.CREATE_BRANCH
 
-        if not self.state.committed:
-            return AgentAction.STAGE_CHANGES
-
-        if not self.state.pushed:
-            return AgentAction.PUSH
-
-        if not self.state.pr_created:
-            return AgentAction.CREATE_PR
-
-        return AgentAction.NO_ACTION
+        return AgentAction.STAGE_CHANGES
 
     def generate_branch_name(self, task_description: str) -> str:
         """
@@ -138,6 +142,8 @@ class Agent:
             self.state.changed_files
         )
 
+        self.state.staged = bool(staged_files)
+
         return staged_files
 
     
@@ -169,6 +175,7 @@ class Agent:
         self.git_tool.commit_changes(final_commit_message)
         self.state.commit_message = final_commit_message
         self.state.committed = True
+        self.state.staged = False
         return self.state.commit_message
 
     def push_changes(self) -> str:
@@ -276,32 +283,66 @@ class Agent:
 
     def run_workflow(self, task_description: str) -> str:
         """
-        Execute the complete Git and GitHub PR automation workflow.
+        Execute or resume the Git and GitHub PR automation workflow.
         """
 
         try:
-            # 1. Inspect repository
             self.inspect_repository()
 
-            if not self.state.changed_files:
-                raise RuntimeError("No changed files found in the repository.")
+            if not self.state.changed_files and not self.state.committed:
+                raise RuntimeError(
+                    "No changed files found in the repository."
+                )
 
-            # 2. Create feature branch
-            self.create_feature_branch(task_description)
+            while True:
+                next_action = self.determine_next_action()
 
-            # 3. Stage changes
-            self.stage_changes()
+                if next_action == AgentAction.NO_ACTION:
+                    if self.state.pr_created:
+                        return self.state.pull_request_url
 
-            # 4. Generate commit message and commit
-            self.commit_changes()
+                    raise RuntimeError(
+                        "No pending actions available for the workflow."
+                    )
 
-            # 5. Push feature branch
-            self.push_changes()
+                previous_state = (
+                    self.state.staged,
+                    self.state.committed,
+                    self.state.pushed,
+                    self.state.pr_created,
+                    self.state.current_branch,
+                    self.state.target_branch,
+                )
 
-            # 6. Generate PR content and create pull request
-            pr_url = self.create_pull_request()
+                if next_action == AgentAction.CREATE_BRANCH:
+                    self.create_feature_branch(task_description)
 
-            return pr_url
+                elif next_action == AgentAction.STAGE_CHANGES:
+                    self.stage_changes()
+
+                elif next_action == AgentAction.COMMIT:
+                    self.commit_changes()
+
+                elif next_action == AgentAction.PUSH:
+                    self.push_changes()
+
+                elif next_action == AgentAction.CREATE_PR:
+                    return self.create_pull_request()
+
+                current_state = (
+                    self.state.staged,
+                    self.state.committed,
+                    self.state.pushed,
+                    self.state.pr_created,
+                    self.state.current_branch,
+                    self.state.target_branch,
+                )
+
+                if previous_state == current_state:
+                    raise RuntimeError(
+                        f"Workflow made no progress after action: "
+                        f"{next_action.value}"
+                    )
 
         except Exception as error:
             self.state.error = str(error)

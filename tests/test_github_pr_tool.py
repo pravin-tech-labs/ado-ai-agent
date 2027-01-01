@@ -141,6 +141,12 @@ def test_create_pull_request(monkeypatch):
 
     tool = GitHubPRTool()
 
+    monkeypatch.setattr(
+        tool.client,
+        "get",
+        lambda endpoint, params: [],
+    )
+
     expected_payload = {
         "title": "Add login tests",
         "head": "feature/login-tests",
@@ -176,3 +182,111 @@ def test_create_pull_request(monkeypatch):
     assert result == (
         "https://github.com/owner/repository/pull/1"
     )
+
+def test_get_existing_pull_request_returns_url(monkeypatch):
+    monkeypatch.setattr(
+        "tools.github_pr_tool.settings",
+        type(
+            "TestSettings",
+            (),
+            {
+                "github_repository": "owner/repository",
+                "github_token": "test-token",
+            },
+        )(),
+    )
+
+    tool = GitHubPRTool()
+
+    def fake_get(endpoint, params):
+        assert endpoint == "/repos/owner/repository/pulls"
+        assert params == {
+            "state": "open",
+            "head": "owner:feature/login",
+            "base": "main",
+        }
+
+        return [
+            {
+                "html_url": "https://github.com/owner/repository/pull/1"
+            }
+        ]
+
+    monkeypatch.setattr(tool.client, "get", fake_get)
+
+    result = tool.get_existing_pull_request(
+        "feature/login",
+        "main",
+    )
+
+    assert result == "https://github.com/owner/repository/pull/1"
+
+
+def test_get_existing_pull_request_returns_none_when_not_found(monkeypatch):
+    monkeypatch.setattr(
+        "tools.github_pr_tool.settings",
+        type(
+            "TestSettings",
+            (),
+            {
+                "github_repository": "owner/repository",
+                "github_token": "test-token",
+            },
+        )(),
+    )
+
+    tool = GitHubPRTool()
+
+    monkeypatch.setattr(
+        tool.client,
+        "get",
+        lambda endpoint, params: [],
+    )
+
+    result = tool.get_existing_pull_request(
+        "feature/login",
+        "main",
+    )
+
+    assert result is None
+
+def test_create_pull_request_returns_existing_pr(monkeypatch):
+    monkeypatch.setattr(
+        "tools.github_pr_tool.settings",
+        type(
+            "TestSettings",
+            (),
+            {
+                "github_repository": "owner/repository",
+                "github_token": "test-token",
+            },
+        )(),
+    )
+
+    tool = GitHubPRTool()
+
+    existing_url = "https://github.com/owner/repository/pull/1"
+
+    monkeypatch.setattr(
+        tool.client,
+        "get",
+        lambda endpoint, params: [
+            {"html_url": existing_url}
+        ],
+    )
+
+    def fail_post(*args, **kwargs):
+        raise AssertionError("POST should not be called.")
+
+    monkeypatch.setattr(tool.client, "post", fail_post)
+
+    request = PullRequestRequest(
+        title="Test PR",
+        source_branch="feature/login",
+        target_branch="main",
+        description="Test description",
+    )
+
+    result = tool.create_pull_request(request)
+
+    assert result == existing_url

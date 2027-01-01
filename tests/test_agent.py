@@ -507,20 +507,29 @@ def test_determine_next_action_full_workflow():
     agent.state.current_branch = "main"
     agent.state.base_branch = "main"
 
+    # Step 1: Create feature branch
     assert agent.determine_next_action() == AgentAction.CREATE_BRANCH
 
+    # Step 2: Stage changes
     agent.state.current_branch = "feature/test"
     assert agent.determine_next_action() == AgentAction.STAGE_CHANGES
 
+    # Step 3: Commit staged changes
+    agent.state.staged = True
+    assert agent.determine_next_action() == AgentAction.COMMIT
+
+    # Step 4: Push committed changes
+    agent.state.staged = False
     agent.state.committed = True
     assert agent.determine_next_action() == AgentAction.PUSH
 
+    # Step 5: Create pull request
     agent.state.pushed = True
     assert agent.determine_next_action() == AgentAction.CREATE_PR
 
+    # Step 6: Workflow completed
     agent.state.pr_created = True
     assert agent.determine_next_action() == AgentAction.NO_ACTION
-
 
 def test_create_pull_request(monkeypatch):
     agent = Agent()
@@ -672,10 +681,12 @@ def test_run_workflow_success(monkeypatch):
 
     def fake_stage():
         execution_order.append("stage")
+        agent.state.staged = True
         return ["app.py"]
 
     def fake_commit():
         execution_order.append("commit")
+        agent.state.staged = False
         agent.state.committed = True
         agent.state.commit_message = "Add workflow automation"
         return agent.state.commit_message
@@ -713,10 +724,12 @@ def test_run_workflow_success(monkeypatch):
         "create_pr",
     ]
 
+    assert agent.state.staged is False
     assert agent.state.committed is True
     assert agent.state.pushed is True
     assert agent.state.pr_created is True
     assert agent.state.error is None
+
 
 def test_run_workflow_stops_when_staging_fails(monkeypatch):
     agent = Agent()
@@ -746,3 +759,42 @@ def test_run_workflow_stops_when_staging_fails(monkeypatch):
     assert agent.state.committed is False
     assert agent.state.pushed is False
     assert agent.state.pr_created is False
+
+def test_inspect_repository_preserves_existing_changed_files():
+    agent = Agent()
+
+    agent.state.changed_files = ["app.py"]
+    agent.git_tool.get_repository_status = lambda: type(
+        "Status", (), {"branch": "feature/test"}
+    )()
+    agent.git_tool.get_all_changed_files = lambda: []
+
+    agent.inspect_repository()
+
+    assert agent.state.changed_files == ["app.py"]
+
+
+def test_run_workflow_stops_when_action_makes_no_progress(monkeypatch):
+    agent = Agent()
+
+    def fake_inspect():
+        agent.state.changed_files = ["app.py"]
+        agent.state.current_branch = "feature/test"
+        agent.state.base_branch = "main"
+        agent.state.target_branch = "feature/test"
+        return agent.state
+
+    def fake_stage():
+        return ["app.py"]
+
+    monkeypatch.setattr(agent, "inspect_repository", fake_inspect)
+    monkeypatch.setattr(agent, "stage_changes", fake_stage)
+
+    with pytest.raises(
+        RuntimeError,
+        match="Workflow made no progress after action: stage_changes",
+    ):
+        agent.run_workflow("Test workflow")
+
+    assert agent.state.staged is False
+    assert agent.state.error is not None
