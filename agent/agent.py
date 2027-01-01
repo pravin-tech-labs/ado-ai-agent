@@ -1,5 +1,5 @@
 from agent.branch_name_generator import BranchNameGenerator
-from tools.ollama_llm_tool import OllamaLLMTool
+from tools.llm_factory import LLMFactory
 from models.agent_state import AgentState
 from tools.git_tool import GitTool
 from agent.actions import AgentAction
@@ -28,7 +28,15 @@ class Agent:
         self.pr_tool = GitHubPRTool()
         self.state = AgentState()
 
-        llm_tool = OllamaLLMTool()
+        # Create an LLM only when a generator needs one.
+        llm_tool = None
+
+        if (
+            branch_name_generator is None
+            or commit_message_generator is None
+            or pr_description_generator is None
+        ):
+            llm_tool = LLMFactory.create()
 
         self.branch_name_generator = (
             branch_name_generator
